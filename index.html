@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#0a1822" />
+    <title>Echo Pond</title>
+    <style>
+      :root {
+        --u: 2px;
+        --night: #0a1822;
+        --ink: #10232e;
+        --dusk: #1b3342;
+        --slate: #2c4757;
+        --fog: #7d98a6;
+        --mist: #a9c0ca;
+        --frost: #cfe2ea;
+        --snow: #f4fafc;
+        --red: #d8343f;
+        --red-shade: #9e2230;
+        --gold: #e6c35c;
+        --gold-shade: #b38a2c;
+      }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); }
+      body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+      button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+      /* A pixel bevel: a dark frame, a light top edge, a darker bottom edge. No rounded corners anywhere. */
+      .px {
+        border: 0;
+        padding: calc(var(--u) * 2) calc(var(--u) * 3);
+        background: var(--snow);
+        box-shadow: 0 0 0 var(--u) var(--ink), inset 0 calc(var(--u) * -1) 0 var(--mist);
+      }
+      .px:active { transform: translateY(var(--u)); box-shadow: 0 0 0 var(--u) var(--ink); }
+      .px:focus-visible { outline: var(--u) solid var(--red); outline-offset: calc(var(--u) * 2); }
+      .px:disabled { opacity: 0.45; cursor: default; }
+
+      #frame { position: absolute; }
+      #hud {
+        display: flex; align-items: center; justify-content: space-between; box-sizing: border-box;
+        padding: 0 calc(var(--u) * 3); background: var(--ink); box-shadow: inset 0 calc(var(--u) * -1) 0 var(--dusk);
+      }
+      #hud > * { flex: 1; display: flex; align-items: center; }
+      #hud-clock { justify-content: center; }
+      #hud-right { justify-content: flex-end; gap: calc(var(--u) * 4); }
+      #hud-score.bump { animation: bump 260ms steps(3); }
+      @keyframes bump { 50% { transform: translateY(calc(var(--u) * -2)); } }
+      #mute { background: none; border: 0; padding: var(--u); }
+      #mute:focus-visible { outline: var(--u) solid var(--red); }
+
+      #stage { position: relative; overflow: hidden; }
+      .layer { position: absolute; pointer-events: none; }
+      #notice { top: 22%; left: 50%; transform: translateX(-50%); padding: calc(var(--u) * 3) calc(var(--u) * 5); background: rgba(10, 24, 34, 0.72); opacity: 0; transition: opacity 400ms steps(4); }
+      #notice.on { opacity: 1; }
+      #status { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: calc(var(--u) * 3); background: var(--night); display: none; box-shadow: 0 0 0 var(--u) var(--dusk); }
+      #status.on { display: block; }
+      #toast { top: calc(var(--u) * 4); left: 50%; padding: calc(var(--u) * 2) calc(var(--u) * 4); background: var(--frost); box-shadow: 0 0 0 var(--u) var(--ink); transform: translate(-50%, -300%); }
+      #toast.on { animation: drop 4s steps(8) forwards; }
+      @keyframes drop { 0% { transform: translate(-50%, -300%); } 8%, 90% { transform: translate(-50%, 0); } 100% { transform: translate(-50%, -300%); } }
+      #banner { bottom: 12%; left: 50%; padding: calc(var(--u) * 3) calc(var(--u) * 5); transform: translate(-50%, 0) scaleY(0); }
+      #banner[data-tone='red'] { background: var(--red); box-shadow: 0 0 0 var(--u) var(--ink), inset 0 calc(var(--u) * -2) 0 var(--red-shade); }
+      #banner[data-tone='gold'] { background: var(--gold); box-shadow: 0 0 0 var(--u) var(--ink), inset 0 calc(var(--u) * -2) 0 var(--gold-shade); }
+      #banner.on { animation: slam 2.8s steps(6) forwards; }
+      @keyframes slam { 0% { transform: translate(-50%, 0) scaleY(0); } 6%, 88% { transform: translate(-50%, 0) scaleY(1); } 100% { transform: translate(-50%, 0) scaleY(0); } }
+      #tags { display: flex; flex-direction: column; align-items: flex-end; gap: calc(var(--u) * 2); }
+      .tag { padding: var(--u) calc(var(--u) * 2); }
+      .tag.real { background: var(--snow); box-shadow: 0 0 0 var(--u) var(--ink); }
+      .tag.bot { background: var(--slate); box-shadow: 0 0 0 var(--u) var(--ink); }
+      .tag.flip { animation: flip 320ms steps(4); }
+      @keyframes flip { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
+
+      #results {
+        top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; pointer-events: auto;
+        padding: calc(var(--u) * 6); background: rgba(10, 24, 34, 0.92); box-shadow: 0 0 0 var(--u) var(--dusk);
+        flex-direction: column; align-items: center; gap: calc(var(--u) * 5);
+      }
+      #results.on { display: flex; }
+      #results.docked { top: auto; bottom: calc(var(--u) * 3); transform: translate(-50%, 0); padding: calc(var(--u) * 3); gap: calc(var(--u) * 2); }
+      #results.docked:not(.focused) .pad { display: none; }
+      #results.docked.focused { box-shadow: 0 0 0 var(--u) var(--red); }
+      #results .lines { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3); }
+      .sign { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3); }
+      .pad { display: grid; grid-template-columns: repeat(9, auto); gap: calc(var(--u) * 2); }
+      .key { border: 0; padding: calc(var(--u) * 2); min-width: calc(var(--u) * 10); display: flex; justify-content: center; background: var(--frost); box-shadow: 0 0 0 var(--u) var(--ink), inset 0 calc(var(--u) * -1) 0 var(--fog); }
+      .key:active { transform: translateY(var(--u)); }
+      .key:focus-visible { outline: var(--u) solid var(--red); }
+      .key:disabled { opacity: 0.45; }
+      .key.ok { background: var(--snow); padding: calc(var(--u) * 2) calc(var(--u) * 5); }
+      .key.skip { padding: calc(var(--u) * 2) calc(var(--u) * 5); }
+      .sign .row { display: flex; gap: calc(var(--u) * 5); }
+
+      #title {
+        position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: calc(var(--u) * 8); background-color: var(--night); background-size: 100% 100%; image-rendering: pixelated;
+        opacity: 0; visibility: hidden; transition: opacity 900ms steps(6), visibility 0s 900ms;
+      }
+      #title.on { opacity: 1; visibility: visible; transition: none; }
+      #title-line { min-height: calc(var(--u) * 9); }
+      #title-how { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3); }
+      #how { position: absolute; right: calc(var(--u) * 5); bottom: calc(var(--u) * 5); padding: calc(var(--u) * 3); }
+      #how:focus-visible { outline: var(--u) solid var(--red); }
+      #skate { padding: calc(var(--u) * 3) calc(var(--u) * 8); }
+
+      #grab {
+        position: fixed; right: 18px; bottom: 18px; z-index: 4; border: 0; padding: calc(var(--u) * 5) calc(var(--u) * 4);
+        background: var(--red); box-shadow: 0 0 0 var(--u) var(--ink), inset 0 calc(var(--u) * -2) 0 var(--red-shade); touch-action: none;
+      }
+      #grab:active { transform: translateY(var(--u)); }
+      #grab[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="frame">
+      <div id="hud">
+        <div id="hud-score"></div>
+        <div id="hud-clock" role="timer"></div>
+        <div id="hud-right"><div id="hud-rtt"></div><button id="mute" type="button" aria-pressed="false"></button></div>
+      </div>
+      <div id="stage">
+        <canvas id="pond"></canvas>
+        <div id="tags" class="layer" role="list"></div>
+        <div id="notice" class="layer"></div>
+        <div id="toast" class="layer"></div>
+        <div id="banner" class="layer"></div>
+        <div id="results" class="layer"></div>
+        <div id="status" class="layer"></div>
+      </div>
+    </div>
+    <div id="title" class="on">
+      <div id="title-name" role="heading" aria-level="1"></div>
+      <div id="title-how"><div id="title-goal"></div><div id="title-keys"></div></div>
+      <div id="title-wake"></div>
+      <div id="title-line"></div>
+      <button id="skate" class="px" type="button"></button>
+      <a id="how" href="/how.html"></a>
+    </div>
+    <button id="grab" type="button" hidden></button>
+    <div id="live" class="sr" aria-live="polite"></div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

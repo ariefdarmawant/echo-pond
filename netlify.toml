@@ -1,0 +1,26 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[dev]
+  framework = "#static"
+  publish = "dist"
+  autoLaunch = false
+
+# Built assets are content-hashed: cache them for good (the pages below revalidate).
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+
+# The pages reference hashed assets, so they must revalidate quickly to pick up a new build.
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/how.html"
+  [headers.values]
+    Cache-Control = "public, max-age=300, must-revalidate"

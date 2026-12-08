@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a1822" />
+    <title>How Echo Pond works</title>
+    <style>
+      :root {
+        --night: #0a1822;
+        --ink: #10232e;
+        --dusk: #1b3342;
+        --slate: #2c4757;
+        --fog: #7d98a6;
+        --mist: #a9c0ca;
+        --frost: #cfe2ea;
+        --snow: #f4fafc;
+        --red: #d8343f;
+        --gold: #e6c35c;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--night); }
+      body {
+        margin: 0; color: var(--frost); background: var(--night);
+        font: 16px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+      }
+      main { max-width: 42rem; margin: 0 auto; padding: 24px 16px 64px; }
+      a { color: var(--snow); text-underline-offset: 3px; }
+      a:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+      .back { display: inline-block; margin-bottom: 24px; color: var(--mist); }
+      h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.2; color: var(--snow); letter-spacing: 0.04em; text-transform: uppercase; }
+      .lede { margin: 0 0 32px; color: var(--mist); }
+      section { margin: 0 0 32px; padding: 16px; background: var(--ink); border: 2px solid var(--dusk); border-top: 4px solid var(--red); }
+      section.gold { border-top-color: var(--gold); }
+      h2 { margin: 0 0 12px; font-size: 1.1rem; line-height: 1.3; color: var(--snow); letter-spacing: 0.04em; text-transform: uppercase; }
+      p { margin: 0 0 12px; }
+      p:last-child { margin-bottom: 0; }
+      ul { margin: 0 0 12px; padding-left: 20px; }
+      li { margin: 0 0 6px; }
+      code { color: var(--snow); background: var(--slate); padding: 1px 5px; overflow-wrap: anywhere; }
+      .mem { color: var(--mist); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="/">Back to the pond</a>
+      <h1>How it works</h1>
+      <p class="lede">Echo Pond runs on one Netlify Server process. This page says what that process holds, what it saves, and what it does when it sleeps or restarts.</p>
+
+      <section>
+        <h2>One process holds every pond</h2>
+        <p>The game server is a single Netlify Server handler. Every pond lives in its memory, together with its players' sockets. A pond seats up to 6 people, and one process runs up to 12 ponds. A newcomer joins the pond that has the most people and a free seat, at the next loop boundary. If none has room, a new pond opens. The page and its art come from the CDN; only <code>/ws</code> and <code>/api/*</code> reach the server.</p>
+        <p>One loop drives all of it. A single timer advances every pond in fixed steps of 1/30 s, 30 times a second. It converts wall-clock time into whole steps, and after a stall it drops the backlog instead of replaying it, so a hiccup does not make the ice race. Twenty times a second the server sends each player a compact binary snapshot of their pond. Players send only steering and grab; the server decides everything else, and your browser predicts your own skater between snapshots.</p>
+        <p>The loop clock is the game's clock. A set is 3 loops of 35 s with 2 s of rewind between them, then a 6 s results screen. The ice is never rewound within a set, so what your earlier selves broke stays broken. A new set starts with fresh ice.</p>
+      </section>
+
+      <section>
+        <h2>Echoes and recordings</h2>
+        <p>While you skate, the server records your path 10 times a second, plus timed events such as scooping, grabbing, and delivering. In loop 2 your loop 1 plays back as an echo, and in loop 3 you share the pond with two echoes. An echo moves through the same physics as everyone else; only its input comes from the recording. Your past self can deliver, tug, and drown.</p>
+        <p>The other seats are rivals. Each is one of three things, and the game tells you which:</p>
+        <ul>
+          <li><strong>A recording:</strong> one 35 s run of a real player who skated this layout earlier. Its tag gives how long ago it was recorded and the time of day at its owner's end. A country is shown only when the server could read one.</li>
+          <li><strong>A person here now:</strong> tagged as a real player who is here now.</li>
+          <li><strong>A bot:</strong> used when the pool has no recording for a seat. It is tagged "bot", never as a person. The tag adds "the pool is still small" only when the pool for that layout has loaded and holds no recordings at all.</li>
+        </ul>
+        <p>When a set ends, each player's first full loop is saved as a recording, but only if they stayed connected for all of it and actually played: skated at least four cells in total, or scooped, grabbed or delivered something. Recordings are written once and never changed. Later skaters draw their rivals at random from the newest recordings for that layout, excluding their own. When a run that goes for the golden present fits a free seat, one is always included, so the reveal has something to show. If storage is empty or unreachable, the set still runs with your own echoes and labelled bots.</p>
+      </section>
+
+      <section class="gold">
+        <h2>What lives in Netlify Blobs</h2>
+        <p>The server keeps three kinds of data in a Blobs store, none of it written on the 30 Hz path. Writes go out as background work after the moment that caused them.</p>
+        <ul>
+          <li><strong>Recordings:</strong> one entry per saved run, grouped by layout.</li>
+          <li><strong>Afterlife counters:</strong> per visitor, how many ponds their echoes skated in, how many presents those echoes took, how many times they were drowned, and when they took the gold. When you come back, the title screen reports what happened since your last visit, from these counters and nothing else.</li>
+          <li><strong>Last activity:</strong> one timestamp, refreshed while anyone is connected and written when the last player leaves and when the server shuts down.</li>
+        </ul>
+        <p>The store name includes the deploy context, so Deploy Previews and production do not share recordings.</p>
+        <p class="mem">Kept only in memory: ponds, ice, scores, sockets, seat tokens, and a cache of the newest recordings per layout. A restart clears these.</p>
+      </section>
+
+      <section>
+        <h2>How the pond wakes</h2>
+        <p>With nobody connected, the instance goes idle and stops. The next visitor starts a new instance. If the page's first request reaches an instance that started less than 30 s earlier and has met no one else, that visitor woke it. Only then does the server read the last-activity timestamp from Blobs. The wake line is the time between that timestamp and this instance's start.</p>
+        <p>That is why the line is always true. It is only said to the visitor who actually woke the instance, only when the gap is at least a minute, and only when a timestamp exists and could be read in time. Otherwise there is no line, or a plain statement of how long this instance has been up. A visitor who reloads while holding a seat is not counted as waking anything.</p>
+      </section>
+
+      <section>
+        <h2>Reconnects, deploys and restarts</h2>
+        <p>Each connection gets a seat token, kept in the browser tab. If a socket drops, the pond keeps your skater for 15 s with a bot steering it, and a socket that returns with the token inside that window takes the seat back. If the token is not honoured, you get a fresh pond and a short notice.</p>
+        <p>When the server shuts down for a deploy or a restart, it writes last activity first, then closes every socket with code 1012. A client that was seated reconnects at once with its token. A new instance has no memory of the old pond, so you land in a new pond with new ice and the notice "The pond moved. New ice." Other failures retry with backoff of 0.5, 1, 2, and 4 s. Your recordings and afterlife counters survive because they are in Blobs.</p>
+        <p>A tab hidden for 2 minutes closes its socket, so a forgotten tab does not keep the instance awake, and reconnects when it is shown again. The platform cuts sockets at 30 minutes, so a socket older than 25 minutes is replaced during the next results screen, where nothing is in play; the seat token keeps the seat.</p>
+        <p>A tab that was in the background snaps to the latest snapshot when it returns instead of replaying a backlog. A second tab for the same seat takes it over and the first stops reconnecting.</p>
+      </section>
+
+      <a class="back" href="/">Back to the pond</a>
+    </main>
+  </body>
+</html>
